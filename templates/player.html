@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sòng Bầu Cua Online</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; padding: 10px; background: #ecf0f1; margin: 0; }
+        
+        /* Layout chia cột */
+        .container { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; max-width: 1000px; margin: 0 auto; }
+        .game-section { flex: 2; min-width: 300px; }
+        .rank-section { flex: 1; min-width: 250px; }
+
+        /* Grid Bầu Cua */
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
+        .item { background: white; border-radius: 10px; padding: 15px 5px; cursor: pointer; border: 2px solid #bdc3c7; transition: 0.2s; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .item:active { transform: scale(0.95); background: #dfe6e9; }
+        .mascot-icon { font-size: 35px; display: block; margin-bottom: 5px; }
+        
+        /* Bảng Xếp Hạng Styles */
+        .rank-card { background: white; border-radius: 10px; padding: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); text-align: left; }
+        .rank-card h3 { margin-top: 0; color: #2c3e50; text-align: center; border-bottom: 2px solid #f1c40f; padding-bottom: 10px; }
+        .rank-list { list-style: none; padding: 0; margin: 0; }
+        .rank-item { display: flex; justify-content: space-between; padding: 10px; border-bottom: 1px solid #eee; align-items: center; }
+        .rank-item:last-child { border-bottom: none; }
+        
+        /* Màu Top 1 2 3 */
+        .rank-1 { background: linear-gradient(90deg, #fff, #f9e79f); font-weight: bold; border-left: 5px solid #f1c40f; }
+        .rank-2 { border-left: 5px solid #bdc3c7; }
+        .rank-3 { border-left: 5px solid #d35400; }
+        .rank-name { font-weight: 600; }
+        .rank-money { color: #27ae60; font-family: monospace; font-size: 1.1em; }
+
+        /* Chat & Input */
+        #chat-container { background: white; border-radius: 10px; border: 1px solid #bdc3c7; overflow: hidden; height: 300px; display: flex; flex-direction: column; }
+        #chat-box { flex: 1; overflow-y: auto; padding: 10px; text-align: left; background: #fdfdfd; }
+        #chat-input-area { display: flex; border-top: 1px solid #ddd; padding: 5px; }
+        #chatInput { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; outline: none; }
+        #sendBtn { margin-left: 5px; padding: 0 15px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; }
+
+        /* Login Overlay */
+        #loginOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.95); z-index: 999; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        
+        /* Header Info */
+        .user-info { background: #2c3e50; color: white; padding: 10px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* Log Colors */
+        .msg-loss { color: #c0392b; } .msg-win { color: #27ae60; font-weight: bold; }
+        .msg-system { color: #7f8c8d; font-size: 0.9em; font-style: italic; }
+        .msg-bet { color: #2980b9; }
+
+        /* --- CSS HIỆU ỨNG PHÁO BÔNG ICON --- */
+        .firework-icon {
+            position: fixed;
+            font-size: 80px; /* Icon to rõ */
+            z-index: 9999;
+            pointer-events: none; /* Không chặn click chuột */
+            /* Animation: tên - thời gian - kiểu chạy - giữ trạng thái cuối */
+            animation: shootUp 1.5s ease-out forwards; 
+            opacity: 0;
+            filter: drop-shadow(0 0 10px rgba(255,255,255,0.7)); /* Tạo viền sáng xung quanh */
+        }
+
+        @keyframes shootUp {
+            0% {
+                transform: translateY(100vh) scale(0.5) rotate(0deg); /* Bắt đầu từ dưới đáy */
+                opacity: 1;
+            }
+            50% {
+                transform: translateY(50vh) scale(1.2) rotate(180deg); /* Bay đến giữa */
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-10vh) scale(1.5) rotate(360deg); /* Bay vút lên trên cùng */
+                opacity: 0; /* Mờ dần */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="loginOverlay">
+        <h1>🎲 SÒNG BẦU CUA 🎲</h1>
+        <input type="text" id="playerName" placeholder="Nhập biệt danh..." style="padding: 10px; font-size: 16px; border-radius: 5px; border: 1px solid #ccc;">
+        <button onclick="joinGame()" style="padding:10px 25px; margin-top:10px; background: #e74c3c; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 16px;">VÀO CHƠI</button>
+    </div>
+
+    <div class="container">
+        <div class="game-section">
+            <div class="user-info">
+                <div>👤 <span id="welcomeMsg" style="font-weight: bold;">Khách</span></div>
+                <div>💰 <span id="balanceDisplay" style="color: #f1c40f; font-weight: bold; font-size: 1.2em;">0</span></div>
+            </div>
+
+            <input type="number" id="amount" value="1000" min="1000" step="1000" style="margin-bottom:15px; padding:8px; width:120px; text-align:center; font-size: 16px; border-radius: 5px; border: 1px solid #ccc;">
+            
+            <div class="grid">
+                <div class="item" onclick="bet('Nai')"><span class="mascot-icon">🦌</span>Nai</div>
+                <div class="item" onclick="bet('Bầu')"><span class="mascot-icon">🍆</span>Bầu</div>
+                <div class="item" onclick="bet('Gà')"><span class="mascot-icon">🐓</span>Gà</div>
+                <div class="item" onclick="bet('Cá')"><span class="mascot-icon">🐟</span>Cá</div>
+                <div class="item" onclick="bet('Cua')"><span class="mascot-icon">🦀</span>Cua</div>
+                <div class="item" onclick="bet('Tôm')"><span class="mascot-icon">🦐</span>Tôm</div>
+            </div>
+
+            <h3 id="result" style="color:#e74c3c; min-height:30px; margin: 10px 0;">CHỜ KẾT QUẢ...</h3>
+
+            <div id="chat-container">
+                <div id="chat-box"></div>
+                <div id="chat-input-area">
+                    <input type="text" id="chatInput" placeholder="Chat ở đây...">
+                    <button id="sendBtn" onclick="sendChat()">Gửi</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="rank-section">
+            <div class="rank-card">
+                <h3>🏆 BẢNG ĐẠI GIA 🏆</h3>
+                <ul class="rank-list" id="rankList">
+                    <li style="text-align: center; color: #999;">Đang tải...</li>
+                </ul>
+            </div>
+            
+            <div style="margin-top: 20px; background: #34495e; color: white; padding: 10px; border-radius: 8px;">
+                <small>Vốn Nhà Cái</small><br>
+                <span id="houseMoneyDisplay" style="font-size: 1.2em; font-weight: bold; color: #f39c12;">---</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let myBalance = 0;
+
+        function joinGame() {
+            const name = document.getElementById('playerName').value || "Ẩn danh";
+            socket.emit('register', { name: name });
+            document.getElementById('loginOverlay').style.display = 'none';
+            document.getElementById('welcomeMsg').innerText = name;
+        }
+
+        function bet(mascot) {
+            const amount = parseInt(document.getElementById('amount').value);
+            if (isNaN(amount) || amount <= 0) return alert("Tiền cược phải > 0!");
+            if (amount > myBalance) return alert("Làm gì còn tiền mà cược!");
+            
+            socket.emit('place_bet', { mascot: mascot, amount: amount });
+        }
+
+        function sendChat() {
+            const input = document.getElementById('chatInput');
+            if(input.value.trim() !== "") {
+                socket.emit('send_chat', { message: input.value });
+                input.value = "";
+                input.focus();
+            }
+        }
+
+        // --- NHẬN DỮ LIỆU TỪ SERVER ---
+
+        socket.on('update_balance', (data) => {
+            myBalance = data.balance;
+            document.getElementById('balanceDisplay').innerText = myBalance.toLocaleString();
+        });
+
+        socket.on('game_result', (data) => {
+            document.getElementById('result').innerText = `KẾT QUẢ: ${data.dice.join(' - ')}`;
+        });
+
+        // Cập nhật BXH Top Đại Gia
+        socket.on('update_leaderboard', (rankList) => {
+            const listEl = document.getElementById('rankList');
+            listEl.innerHTML = ""; // Xóa cũ
+
+            rankList.forEach((user, index) => {
+                let rankClass = "";
+                let medal = "";
+                
+                // Gắn huy chương
+                if (index === 0) { rankClass = "rank-1"; medal = "🥇"; }
+                else if (index === 1) { rankClass = "rank-2"; medal = "🥈"; }
+                else if (index === 2) { rankClass = "rank-3"; medal = "🥉"; }
+                else { medal = `#${index + 1}`; }
+
+                // HTML cho từng dòng
+                const li = document.createElement('li');
+                li.className = `rank-item ${rankClass}`;
+                li.innerHTML = `
+                    <div><span style="margin-right:5px;">${medal}</span> <span class="rank-name">${user.name}</span></div>
+                    <div class="rank-money">${user.balance.toLocaleString()}</div>
+                `;
+                listEl.appendChild(li);
+            });
+        });
+
+        socket.on('update_house_money', (data) => {
+            document.getElementById('houseMoneyDisplay').innerText = data.money.toLocaleString();
+        });
+
+        // 1. Map tên linh vật sang Icon
+        const mascotIcons = {
+            'Nai': '🦌', 'Bầu': '🍆', 'Gà': '🐓',
+            'Cá': '🐟', 'Cua': '🦀', 'Tôm': '🦐'
+        };
+        const mascotNames = Object.keys(mascotIcons); // ['Nai', 'Bầu', ...]
+
+        // 2. Hàm tạo hiệu ứng bắn icon
+        function fireworkEffect(mascotName) {
+            const icon = mascotIcons[mascotName];
+            if (!icon) return;
+
+            const el = document.createElement('div');
+            el.className = 'firework-icon';
+            el.innerText = icon;
+
+            // Random vị trí ngang (left) từ 10% đến 90% màn hình
+            el.style.left = (Math.random() * 80 + 10) + '%'; 
+            
+            document.body.appendChild(el);
+
+            // Xóa element sau khi chạy xong animation (1.5s)
+            setTimeout(() => { el.remove(); }, 1500);
+        }
+
+        socket.on('new_message', (data) => {
+            const box = document.getElementById('chat-box');
+            const div = document.createElement('div');
+            div.className = `msg-${data.type}`; 
+            div.style.marginBottom = "5px";
+            div.innerHTML = `<span style="color:#999; font-size:11px">[${data.time}]</span> ${data.text}`;
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+
+            if (data.type === 'bet') {
+            // Nội dung data.text ví dụ: "💰 Hùng đặt 5000 vào Cua"
+            // Chúng ta duyệt qua danh sách tên linh vật xem tin nhắn chứa tên nào
+            for (const name of mascotNames) {
+                if (data.text.includes(name)) {
+                    // Tìm thấy tên (vd: "Cua"), bắn hiệu ứng ngay
+                    fireworkEffect(name);
+                    break; // Tìm thấy rồi thì dừng lại
+                }
+            }
+        }
+        });
+
+        socket.on('bankrupt_alert', () => { alert("NHÀ CÁI ĐÃ PHÁ SẢN!"); });
+
+        // Enter để chat
+        document.getElementById("chatInput").addEventListener("keypress", function(event) {
+            if (event.key === "Enter") {
+                event.preventDefault(); sendChat(); 
+            }
+        });
+    </script>
+</body>
+</html>
